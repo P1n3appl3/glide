@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::mem::replace;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use core_foundation::runloop::{CFRunLoop, kCFRunLoopCommonModes};
@@ -30,7 +30,7 @@ pub enum Request {
 }
 
 pub struct Mouse {
-    config: Arc<Config>,
+    config: Arc<Mutex<Config>>,
     events_tx: reactor::Sender,
     requests_rx: Option<Receiver>,
     state: RefCell<State>,
@@ -53,7 +53,7 @@ pub fn channel() -> (Sender, Receiver) {
 }
 
 impl Mouse {
-    pub fn new(config: Arc<Config>, events_tx: reactor::Sender, requests_rx: Receiver) -> Self {
+    pub fn new(config: Arc<Mutex<Config>>, events_tx: reactor::Sender, requests_rx: Receiver) -> Self {
         Mouse {
             config,
             events_tx,
@@ -98,7 +98,7 @@ impl Mouse {
         // running by the time this function is awaited.
         tap.enable();
 
-        if this.config.settings.mouse_hides_on_focus {
+        if this.config.lock().unwrap().settings.mouse_hides_on_focus {
             if let Err(e) = window_server::allow_hide_mouse() {
                 error!(
                     "Could not enable mouse hiding: {e:?}. \
@@ -119,7 +119,7 @@ impl Mouse {
                 if let Err(e) = event::warp_mouse(point) {
                     warn!("Failed to warp mouse: {e:?}");
                 }
-                if self.config.settings.mouse_hides_on_focus && !state.hidden {
+                if self.config.lock().unwrap().settings.mouse_hides_on_focus && !state.hidden {
                     debug!("Hiding mouse");
                     if let Err(e) = event::hide_mouse() {
                         warn!("Failed to hide mouse: {e:?}");
@@ -154,7 +154,7 @@ impl Mouse {
             CGEventType::LeftMouseUp => {
                 _ = self.events_tx.send((Span::current().clone(), Event::MouseUp));
             }
-            CGEventType::MouseMoved if self.config.settings.focus_follows_mouse => {
+            CGEventType::MouseMoved if self.config.lock().unwrap().settings.focus_follows_mouse => {
                 let loc = event.location();
                 trace!("Mouse moved {loc:?}");
                 if let Some(wsid) = state.track_mouse_move(loc.to_icrate(), mtm) {

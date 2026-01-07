@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use clap::Parser;
 use glide_wm::actor::layout::LayoutManager;
@@ -10,6 +11,8 @@ use glide_wm::actor::wm_controller::{self, WmController};
 use glide_wm::config::{Config, config_file, restore_file};
 use glide_wm::log;
 use glide_wm::sys::executor::Executor;
+use notify_debouncer_mini::notify::RecursiveMode;
+use notify_debouncer_mini::{DebounceEventResult, DebouncedEventKind, new_debouncer};
 use tokio::join;
 
 #[derive(Parser)]
@@ -54,14 +57,42 @@ fn main() {
     log::init_logging();
     install_panic_hook();
 
-    let mut config = if config_file().exists() {
-        Config::read(&config_file()).unwrap()
+    let cfg_file = config_file()
+
+    let mut config = if cfg_file.exists() {
+        Config::read(&cfg_file).unwrap()
     } else {
         Config::default()
     };
     config.settings.animate &= !opt.no_animate;
     config.settings.default_disable |= opt.default_disable;
-    let config = Arc::new(config);
+    let config = Arc::new(Mutex::new(config));
+
+    let watcher_config = config.clone();
+    let watcher_config_path = cfg_file.clone();
+    let mut debouncer =
+        new_debouncer(
+            Duration::from_millis(100),
+            move |res: DebounceEventResult| match res {
+                Ok(events) => events.iter().for_each(|e| {
+                    if e.kind == DebouncedEventKind::Any {
+                        let mut config = watcher_config.lock().unwrap();
+
+                            if let Ok(cfg) = Config::read(&watcher_config_path) {
+
+                                *config = cfg
+                            }
+                            else{
+                                // TODO: log exact error
+                                println!("Failed to hotreload config");
+                            }
+                    }
+                }),
+                Err(e) => println!("Config file watcher error: {:?}", e),
+            },
+        )
+        .unwrap();
+    debouncer.watcher().watch(&cfg_file, RecursiveMode::NonRecursive).unwrap();
 
     if opt.validate {
         LayoutManager::load(restore_file()).unwrap();

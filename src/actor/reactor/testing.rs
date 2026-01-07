@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use accessibility_sys::pid_t;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -21,7 +21,7 @@ impl Reactor {
         config.settings.default_disable = false;
         config.settings.animate = false;
         let record = Record::new_for_test(tempfile::NamedTempFile::new().unwrap());
-        Reactor::new(Arc::new(config), layout, record)
+        Reactor::new(Arc::new(Mutex::new(config)), layout, record)
     }
 
     pub fn handle_events(&mut self, events: Vec<Event>) {

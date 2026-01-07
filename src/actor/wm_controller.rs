@@ -3,7 +3,7 @@
 //! controls hotkey registration.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use accessibility_sys::pid_t;
 use objc2_app_kit::NSScreen;
@@ -60,7 +60,7 @@ pub struct Config {
     /// This can be useful for development.
     pub one_space: bool,
     pub restore_file: PathBuf,
-    pub config: Arc<crate::config::Config>,
+    pub config: Arc<Mutex<crate::config::Config>>,
 }
 
 pub struct WmController {
@@ -174,7 +174,7 @@ impl WmController {
             }
             Command(Wm(ToggleSpaceActivated)) => {
                 let Some(space) = self.get_focused_space() else { return };
-                let toggle_set = if self.config.config.settings.default_disable {
+                let toggle_set = if self.config.config.lock().unwrap().settings.default_disable {
                     &mut self.enabled_spaces
                 } else {
                     &mut self.disabled_spaces
@@ -232,7 +232,7 @@ impl WmController {
                 Some(_) if self.config.one_space && *space != self.starting_space => false,
                 Some(sp) if self.disabled_spaces.contains(sp) => false,
                 Some(sp) if self.enabled_spaces.contains(sp) => true,
-                _ if self.config.config.settings.default_disable => false,
+                _ if self.config.config.lock().unwrap().settings.default_disable => false,
                 _ => true,
             };
             if !enabled {
@@ -250,7 +250,7 @@ impl WmController {
     fn register_hotkeys(&mut self) {
         debug!("register_hotkeys");
         let mgr = HotkeyManager::new(self.sender.upgrade().unwrap());
-        for (key, cmd) in &self.config.config.keys {
+        for (key, cmd) in &self.config.config.lock().unwrap().keys {
             mgr.register_wm(key.modifiers, key.key_code, cmd.clone());
         }
         self.hotkeys = Some(mgr);

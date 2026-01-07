@@ -12,7 +12,7 @@ mod replay;
 mod testing;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::{mem, thread};
 
 use animation::Animation;
@@ -163,7 +163,7 @@ pub enum ReactorCommand {
 use crate::actor::raise::RaiseManager;
 
 pub struct Reactor {
-    config: Arc<Config>,
+    config: Arc<Mutex<Config>>,
     apps: HashMap<pid_t, AppState>,
     layout: LayoutManager,
     windows: HashMap<WindowId, WindowState>,
@@ -232,7 +232,7 @@ impl From<WindowInfo> for WindowState {
 
 impl Reactor {
     pub fn spawn(
-        config: Arc<Config>,
+        config: Arc<Mutex<Config>>,
         layout: LayoutManager,
         record: Record,
         mouse_tx: mouse::Sender,
@@ -250,9 +250,9 @@ impl Reactor {
         events_tx
     }
 
-    pub fn new(config: Arc<Config>, layout: LayoutManager, mut record: Record) -> Reactor {
+    pub fn new(config: Arc<Mutex<Config>>, layout: LayoutManager, mut record: Record) -> Reactor {
         // FIXME: Remove apps that are no longer running from restored state.
-        record.start(&config, &layout);
+        record.start(&config.lock().unwrap(), &layout);
         let (raise_manager_tx, _rx) = mpsc::unbounded_channel();
         Reactor {
             config,
@@ -651,7 +651,7 @@ impl Reactor {
         }
 
         let focus_window_with_warp = focus_window.map(|wid| {
-            let warp = match self.config.settings.mouse_follows_focus {
+            let warp = match self.config.lock().unwrap().settings.mouse_follows_focus {
                 true => self.windows.get(&wid).map(|w| w.frame_monotonic.mid()),
                 false => None,
             };
@@ -723,7 +723,7 @@ impl Reactor {
                 window.frame_monotonic = target_frame;
             }
         }
-        if is_resize || !self.config.settings.animate {
+        if is_resize || !self.config.lock().unwrap().settings.animate {
             // If the user is doing something with the mouse we don't want to
             // animate on top of that.
             anim.skip_to_end();
